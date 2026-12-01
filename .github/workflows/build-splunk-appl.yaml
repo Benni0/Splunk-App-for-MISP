@@ -4,23 +4,38 @@ on:
   push:
     tags:
       - v1.**
+  workflow_dispatch:
 
 jobs:
   build-splunk-app-ucc:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          # ucc-gen derives the app version from the git tags
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: 'pip'
-      - run: pip install splunk-add-on-ucc-framework splunk-packaging-toolkit
+      # ucc-gen < 6.6.1 calls "pip show --version", which current pip versions reject
+      - run: pip install splunk-add-on-ucc-framework==6.6.1 splunk-packaging-toolkit==1.2.8
       - run: bash build.sh
 
+      - name: upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: TA_misp
+          path: TA_misp-*.tar.gz
+          if-no-files-found: error
+
+      # manual runs on a branch only build, releases are created for version tags
       - name: release
+        if: startsWith(github.ref, 'refs/tags/v1.')
         uses: ncipollo/release-action@v1
         with:
           artifacts: TA_misp-*.tar.gz
+          artifactErrorsFailBuild: true
           bodyFile: CHANGELOG.md
           commit: "main"
           allowUpdates: true
