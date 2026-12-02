@@ -29,6 +29,36 @@ jobs:
           path: TA_misp-*.tar.gz
           if-no-files-found: error
 
+      # own venv, so the pinned AppInspect dependencies can't affect the build tools
+      - name: install appinspect
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmagic-dev
+          python -m venv "$RUNNER_TEMP/appinspect"
+          "$RUNNER_TEMP/appinspect/bin/pip" install splunk-appinspect==4.4.0
+
+      # without --ci appinspect exits with 0 even if checks fail
+      # exit codes with --ci: 103 = warnings, 104 = future failures, both don't block the release
+      - name: appinspect
+        run: |
+          rc=0
+          "$RUNNER_TEMP/appinspect/bin/splunk-appinspect" inspect TA_misp-*.tar.gz \
+            --mode precert --included-tags cloud --ci --max-messages all \
+            --data-format json --output-file appinspect-report.json || rc=$?
+          case "$rc" in
+            0) ;;
+            103) echo "::warning::AppInspect reported warnings, see the appinspect-report artifact" ;;
+            104) echo "::warning::AppInspect reported future failures, see the appinspect-report artifact" ;;
+            *) echo "::error::AppInspect failed with exit code $rc"; exit "$rc" ;;
+          esac
+
+      - name: upload appinspect report
+        if: always() && hashFiles('appinspect-report.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: appinspect-report
+          path: appinspect-report.json
+
       # manual runs on a branch only build, releases are created for version tags
       - name: release
         if: startsWith(github.ref, 'refs/tags/v1.')
